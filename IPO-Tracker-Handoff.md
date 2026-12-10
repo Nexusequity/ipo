@@ -25,6 +25,7 @@ Folder `C:\Shreyash\IPOTrackerDashboard`. Three Windows scheduled tasks, Mondayâ
 | `IPODashboard_Prices_1500` | 15:00 | Same price update (before the 15:30 close, so it is the 15:00 price, not the official close) |
 | `IPODashboard_NewIPOs_1600` | 16:00 | `update.py ipos`: Chittorgarh IPO list. Adds new upcoming IPOs, updates exchange / price band / listing date, and when an IPO has listed switches it to Listed with symbol, BSE code, listing open (first daily bar open on TradingView) and CMP. No other prices change |
 
+- **Published at https://nexusequity.github.io/ipo/** (GitHub Pages, public repo `Nexusequity/ipo`, branch `main`). After every run `update.py` commits the page and pushes it (login via Git Credential Manager); the site refreshes about a minute later. A failed push shows as "NEEDS OWNER" in the log. `--no-push` skips it. Local copy: http://localhost:8780/ while the local server runs.
 - The data stays inside the HTML (no `data.json`), so the page still opens by double-click. Each write keeps a backup.
 - New IPOs list at 10:00 and are switched to Listed at the 16:00 run.
 - Upcoming rows with no announced listing date get closing date + 3 working days. IPOs with no price band yet are skipped until one is announced.
