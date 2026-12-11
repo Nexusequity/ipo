@@ -297,6 +297,19 @@ td.upc { text-align: center; }
 .upc-badge .pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 
+/* IPOs listing today: tinted row (opaque so sticky cells stay solid), accent bar, badge */
+tbody tr.is-today td { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+tbody tr.is-today:hover td { background: color-mix(in srgb, var(--accent) 13%, var(--surface)); }
+tbody tr.is-today .c-idx { box-shadow: inset 3px 0 0 var(--accent); color: var(--accent); font-weight: 600; }
+.today-tag {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 4px;
+  padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  color: #fff; background: var(--accent);
+}
+.today-tag .pulse { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.8s ease-in-out infinite; }
+.upc-badge.is-today { color: var(--accent); background: var(--accent-soft); }
+:root[data-theme="dark"] .today-tag { color: #12112a; }
+
 .empty { padding: 56px 20px; text-align: center; color: var(--fg-2); }
 .empty strong { display: block; font-size: 15px; color: var(--fg); margin-bottom: 4px; }
 
@@ -342,7 +355,7 @@ td.upc { text-align: center; }
 @media (prefers-reduced-motion: reduce) {
   .ticker { overflow-x: auto; }
   .ticker-track { animation: none; }
-  .upc-badge .pulse { animation: none; }
+  .upc-badge .pulse, .today-tag .pulse { animation: none; }
   * { transition: none !important; }
 }
 </style>
@@ -483,6 +496,7 @@ const ROWS = DATA.map((d, i) => {
     _date: date,
     _ts: date ? date.getTime() : null,
     _upc: d.status === 'Upcoming',
+    _today: !!date && date.getTime() === TODAY.getTime(),   // listing day is today (upcoming or just listed)
     _lg: d.listOpenPrice != null && d.issuePrice > 0 ? (d.listOpenPrice / d.issuePrice - 1) * 100 : null,
     _sym: d.symbol || d.bseCode || '',
     _tag: d.symbol || shortName(d.company),   // NSE symbol, else a short company name (never a bare BSE code)
@@ -595,24 +609,26 @@ function renderKpis(rows) {
 /* ---------- table ---------- */
 function rowHtml(d, n) {
   const name = esc(d.company);
-  const meta = (d._sym ? `<span class="sym">${esc(d._sym)}</span><i>·</i>` : '') + `<span>${esc(d.listingAt)}</span>`;
+  const meta = (d._sym ? `<span class="sym">${esc(d._sym)}</span><i>·</i>` : '') + `<span>${esc(d.listingAt)}</span>`
+    + (d._today ? '<span class="today-tag"><span class="pulse"></span>Listing today</span>' : '');
   const board = d.category === 'Mainboard' ? '<span class="tag tag-mb">Mainboard</span>' : '<span class="tag tag-sme">SME</span>';
   const date = d._date ? fmtDate(d._date) : esc(d.listingDate || 'TBA');
   let tail;
   if (d._upc) {
     const days = d._date ? Math.round((d._date - TODAY) / 864e5) : null;
     const when = days == null ? 'listing date TBA' : days < 0 ? 'listing due' : days === 0 ? 'lists today' : days === 1 ? 'lists tomorrow' : `lists in ${days} days`;
-    tail = `<td class="upc" colspan="4"><span class="upc-badge"><span class="pulse"></span>Upcoming · ${when}</span></td>`;
+    tail = `<td class="upc" colspan="4"><span class="upc-badge${d._today ? ' is-today' : ''}"><span class="pulse"></span>Upcoming · ${when}</span></td>`;
   } else {
     tail = `<td class="num">${px(d.listOpenPrice)}</td><td class="num">${chip(d._lg)}</td><td class="num strong">${px(d.cmp)}</td><td class="num">${chip(d.pctChange)}</td>`;
   }
-  return `<tr><td class="c-idx">${n}</td><td class="c-co"><div class="co-name" title="${name}">${name}</div><div class="co-meta">${meta}</div></td>`
+  return `<tr${d._today ? ' class="is-today" title="Lists today"' : ''}><td class="c-idx">${n}</td><td class="c-co"><div class="co-name" title="${name}">${name}</div><div class="co-meta">${meta}</div></td>`
     + `<td>${board}</td><td class="c-sec" title="${esc(d.subSector)}">${esc(d.subSector) || '<span class="muted">—</span>'}</td>`
     + `<td class="c-date">${date}</td><td class="num">${issueFmt.format(d.issuePrice)}</td>${tail}</tr>`;
 }
 
 function render() {
-  const rows = sorted(filtered());
+  const all = sorted(filtered());
+  const rows = [...all.filter(d => d._today), ...all.filter(d => !d._today)];   // today's listings pinned on top
   renderKpis(rows);
   $('tbody').innerHTML = rows.length
     ? rows.map((d, i) => rowHtml(d, i + 1)).join('')
