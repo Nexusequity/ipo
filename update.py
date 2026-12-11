@@ -225,6 +225,51 @@ def find(data, c):
     return cands[0] if cands else None
 
 
+def go_live(row, c, tv, went_live, owner):
+    """Listing day reached: switch to Listed, take symbol/code from Chittorgarh, listing open = first daily bar open."""
+    row["symbol"] = row["symbol"] or c["symbol"]
+    row["bseCode"] = row["bseCode"] or c["bseCode"]
+    if c["listingAt"]:
+        row["listingAt"] = c["listingAt"]
+    row["listingDate"] = fmt(c["listing"])
+    sym, ex = tv.where(row)
+    df = tv.bars(sym, ex, n=10) if sym else None
+    if df is None or df.index[0].date() != c["listing"]:
+        owner.append(f"{row['company']}: listed {fmt(c['listing'])} but no TradingView listing-day bar "
+                     f"({ex}:{sym}) - left as Upcoming")
+        return False
+    lo = round(float(df.open.iloc[0]), 2)
+    row.update(status="Listed", listOpenPrice=lo, cmp=round(float(df.close.iloc[-1]), 2))
+    row["pctChange"] = round((row["cmp"] / lo - 1) * 100, 2)
+    went_live.append(f"{row['company']} ({ex}:{sym}) list open ₹{lo:g}")
+    return True
+
+
+def list_due(data, tv):
+    """Price runs: Upcoming rows whose listing date has arrived get listed now, not at 16:00.
+    Chittorgarh is only called when such a row exists (it supplies the new NSE symbol / BSE code)."""
+    today = date.today()
+    due = [d for d in data if d.get("status") == "Upcoming" and (pdate(d.get("listingDate") or "") or date.max) <= today]
+    if not due:
+        return
+    went_live, owner = [], []
+    by_row = {}
+    for c in fetch_chittorgarh():
+        if c["listing"] and not c["tentative"] and c["listing"] <= today:
+            row = find(data, c)
+            if row is not None and row in due:
+                by_row[id(row)] = c
+    for d in due:
+        c = by_row.get(id(d))
+        if c is None:
+            owner.append(f"{d['company']}: due to list {d['listingDate']} but Chittorgarh has no confirmed listing yet")
+        else:
+            go_live(d, c, tv, went_live, owner)
+    log.info("listing today: %d of %d%s", len(went_live), len(due), "".join("\n    " + i for i in went_live))
+    if owner:
+        log.warning("NEEDS OWNER:%s", "".join("\n    " + o for o in owner))
+
+
 def update_upcoming(data, tv):
     today = date.today()
     rows = fetch_chittorgarh()
@@ -266,22 +311,7 @@ def update_upcoming(data, tv):
                     row.update(diff)
 
         elif listed_now and row is not None and row.get("status") == "Upcoming":
-            # Listing day passed: switch to Listed, take symbol/code from Chittorgarh, listing open = first daily bar open.
-            row["symbol"] = row["symbol"] or c["symbol"]
-            row["bseCode"] = row["bseCode"] or c["bseCode"]
-            if c["listingAt"]:
-                row["listingAt"] = c["listingAt"]
-            row["listingDate"] = fmt(c["listing"])
-            sym, ex = tv.where(row)
-            df = tv.bars(sym, ex, n=10) if sym else None
-            if df is None or df.index[0].date() != c["listing"]:
-                owner.append(f"{row['company']}: listed {fmt(c['listing'])} but no TradingView listing-day bar "
-                             f"({ex}:{sym}) - left as Upcoming")
-                continue
-            lo = round(float(df.open.iloc[0]), 2)
-            row.update(status="Listed", listOpenPrice=lo, cmp=round(float(df.close.iloc[-1]), 2))
-            row["pctChange"] = round((row["cmp"] / lo - 1) * 100, 2)
-            went_live.append(f"{row['company']} ({ex}:{sym}) list open ₹{lo:g}")
+            go_live(row, c, tv, went_live, owner)
 
     for s, items in (("added", added), ("updated", changed), ("now listed", went_live)):
         log.info("upcoming %s: %d%s", s, len(items), "".join("\n    " + i for i in items))
@@ -323,6 +353,10 @@ def main():
         text, data = load()
         tv = TV()
         if mode == "prices":
+            try:
+                list_due(data, tv)
+            except Exception:
+                log.exception("listing-day check failed - prices still refreshed")
             footer = refresh_prices(data, tv, mode)
         elif mode == "ipos":
             update_upcoming(data, tv)
