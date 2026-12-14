@@ -214,6 +214,8 @@ def add_workdays(d, n):
 def find(data, c):
     want = norm_tokens(c["company"])[:2]
     cands = [d for d in data if d["category"] == c["category"] and norm_tokens(d["company"])[:2] == want]
+    # data spans several years (2025 rows kept): try Upcoming rows first, then the most recent listing
+    cands.sort(key=lambda d: (d.get("status") != "Upcoming", -(pdate(d.get("listingDate")) or date.min).toordinal()))
     if len(cands) > 1 and c["price"]:
         cands = [d for d in cands if abs((d.get("issuePrice") or 0) - c["price"]) < 0.01] or cands
     if not cands:
