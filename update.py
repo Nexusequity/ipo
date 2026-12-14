@@ -236,11 +236,14 @@ def go_live(row, c, tv, went_live, owner):
     row["listingDate"] = fmt(c["listing"])
     sym, ex = tv.where(row)
     df = tv.bars(sym, ex, n=10) if sym else None
-    if df is None or df.index[0].date() != c["listing"]:
+    # TradingView sometimes shows a pre-listing placeholder bar (open = close = issue price) a day or two
+    # before the real listing, so look for the listing-day bar itself instead of trusting the first bar.
+    day = [i for i, t in enumerate(df.index) if t.date() == c["listing"]] if df is not None else []
+    if not day:
         owner.append(f"{row['company']}: listed {fmt(c['listing'])} but no TradingView listing-day bar "
                      f"({ex}:{sym}) - left as Upcoming")
         return False
-    lo = round(float(df.open.iloc[0]), 2)
+    lo = round(float(df.open.iloc[day[0]]), 2)
     row.update(status="Listed", listOpenPrice=lo, cmp=round(float(df.close.iloc[-1]), 2))
     row["pctChange"] = round((row["cmp"] / lo - 1) * 100, 2)
     went_live.append(f"{row['company']} ({ex}:{sym}) list open ₹{lo:g}")
