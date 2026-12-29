@@ -66,7 +66,7 @@ def save(text, data, mode, footer=None, dry=False):
 def norm_tokens(name):
     s = re.sub(r"<.*?>", "", name).lower().replace("&", " and ")
     s = re.sub(r"[^a-z0-9 ]", " ", s)
-    return [w.rstrip("s") for w in s.split() if w not in ("ltd", "limited", "the", "india", "pvt", "private")]
+    return [w.rstrip("s") for w in s.split() if w not in ("ltd", "limited", "the", "india", "pvt", "private", "ipo")]
 
 
 def fmt(d):
@@ -211,9 +211,24 @@ def add_workdays(d, n):
     return d
 
 
+def same_ipo_short_name(d, c, want):
+    """Chittorgarh sometimes shortens a name ("Paptech Corp Ltd" -> "Paptech IPO"). Accept the shorter name
+    only when the issue price is equal and the listing dates are within 10 days."""
+    have = norm_tokens(d["company"])
+    n = min(len(have), len(want))
+    if not n or have[:n] != want[:n] or not c["price"] or abs((d.get("issuePrice") or 0) - c["price"]) >= 0.01:
+        return False
+    ld = c["listing"] or (add_workdays(c["close"], 3) if c["close"] else None)
+    have_ld = pdate(d.get("listingDate"))
+    return bool(ld and have_ld and abs((have_ld - ld).days) <= 10)
+
+
 def find(data, c):
-    want = norm_tokens(c["company"])[:2]
+    full = norm_tokens(c["company"])
+    want = full[:2]
     cands = [d for d in data if d["category"] == c["category"] and norm_tokens(d["company"])[:2] == want]
+    if not cands:
+        cands = [d for d in data if d["category"] == c["category"] and same_ipo_short_name(d, c, full)]
     # data spans several years (2025 rows kept): try Upcoming rows first, then the most recent listing
     cands.sort(key=lambda d: (d.get("status") != "Upcoming", -(pdate(d.get("listingDate")) or date.min).toordinal()))
     if len(cands) > 1 and c["price"]:
