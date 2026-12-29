@@ -170,6 +170,18 @@ def fy_of(d):
     return f"{y}-{str(y + 1)[-2:]}"
 
 
+def listing_date(r):
+    """(date, tentative). A tentative date carries a "T" badge, or is blank with only ~ListingDate filled in."""
+    raw = r.get("Listing Date") or ""
+    m = re.search(r"\d{1,2}-[A-Za-z]{3}-\d{4}", raw)
+    if m:
+        return pdate(m.group(0)), ">T<" in raw
+    try:
+        return date.fromisoformat((r.get("~ListingDate") or "")[:10]), True
+    except ValueError:
+        return None, True
+
+
 def fetch_chittorgarh():
     today = date.today()
     periods = {(today.month, today.year, fy_of(today))}
@@ -188,15 +200,15 @@ def fetch_chittorgarh():
                 name = re.sub(r"<.*?>", "", link.group(1) if link else cell).strip()
                 name = re.sub(r"\s*\(.*IPO\)\s*$", "", name)           # "(Oravel Stays (OYO) IPO)"-style aliases
                 name = re.sub(r"\bLtd\.$", "Ltd", name.strip())
-                ld_raw = r.get("Listing Date") or ""
+                ld, tentative = listing_date(r)
                 band = re.findall(r"[\d.]+", re.sub(r"<.*?>", "", r.get("Issue Price (Rs.)") or ""))
                 rows.append({
                     "company": name, "category": "Mainboard" if kind == "mainboard" else "SME",
                     "listingAt": re.sub(r"<.*?>", "", r.get("Listing at") or "").strip(),
                     "open": pdate(re.sub(r"<.*?>", "", r.get("Opening Date") or "").strip()),
                     "close": pdate(re.sub(r"<.*?>", "", r.get("Closing Date") or "").strip()),
-                    "listing": pdate(re.sub(r"<.*?>", "", ld_raw).strip()),
-                    "tentative": ">T<" in ld_raw,
+                    "listing": ld,
+                    "tentative": tentative,
                     "price": float(band[-1]) if band else None,
                     "symbol": (r.get("~nse_symbol") or "").strip(), "bseCode": str(r.get("~bse_script_code") or "").strip(),
                 })
@@ -272,9 +284,16 @@ def list_due(data, tv):
     due = [d for d in data if d.get("status") == "Upcoming" and (pdate(d.get("listingDate") or "") or date.max) <= today]
     if not due:
         return
-    went_live, owner = [], []
+    went_live, owner, moved = [], [], []
     by_row = {}
     for c in fetch_chittorgarh():
+        if c["listing"] and c["listing"] > today:      # listing postponed: correct the date now, not at 16:00
+            row = find(data, c)
+            if row is not None and row in due:
+                moved.append(f"{row['company']}: listingDate {row['listingDate']} -> {fmt(c['listing'])}")
+                row["listingDate"] = fmt(c["listing"])
+                due = [d for d in due if d is not row]
+            continue
         if c["listing"] and not c["tentative"] and c["listing"] <= today:
             row = find(data, c)
             if row is not None and row in due:
@@ -285,6 +304,8 @@ def list_due(data, tv):
             owner.append(f"{d['company']}: due to list {d['listingDate']} but Chittorgarh has no confirmed listing yet")
         else:
             go_live(d, c, tv, went_live, owner)
+    if moved:
+        log.info("listing dates corrected: %d%s", len(moved), "".join("\n    " + i for i in moved))
     log.info("listing today: %d of %d%s", len(went_live), len(due), "".join("\n    " + i for i in went_live))
     if owner:
         log.warning("NEEDS OWNER:%s", "".join("\n    " + o for o in owner))
